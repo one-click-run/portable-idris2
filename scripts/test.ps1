@@ -40,13 +40,14 @@ foreach ($required in @("Expand-ToolchainArchive", "tar.exe", "Checking the extr
         throw "init.ps1 is missing resilient extraction behavior: $required"
     }
 }
-foreach ($required in @('$vscodeLauncher', 'Open-PortableIdris2-VSCode.ps1')) {
-    if (-not $init.Contains($required)) { throw "init.ps1 is missing the VS Code entry point: $required" }
+foreach ($required in @('$vscodeLauncher', 'Open-PortableIdris2-VSCode.ps1', 'Initial hello example')) {
+    if (-not $init.Contains($required)) { throw "init.ps1 is missing the VS Code entry point or example git init: $required" }
 }
 $vscodeEntry = Get-Content -LiteralPath (Join-Path $repoRoot "Open-PortableIdris2-VSCode.ps1") -Raw
-foreach ($required in @("Portable-Idris2.code-workspace", "ONE_CLICK_RUN_VSCODE", "--extensions-dir", "--user-data-dir", "extensions.autoUpdate")) {
+foreach ($required in @("idris2-lsp.path", '--new-window $workspace', "ONE_CLICK_RUN_VSCODE", "--extensions-dir", "--user-data-dir", "extensions.autoUpdate")) {
     if (-not $vscodeEntry.Contains($required)) { throw "VS Code entry point is missing prerequisite or isolation behavior: $required" }
 }
+if ($vscodeEntry.Contains('.code-workspace')) { throw "VS Code entry point must open the example folder directly rather than a .code-workspace file." }
 foreach ($required in @('$settingsPath', 'if (-not (Test-Path -LiteralPath $settingsPath -PathType Leaf))')) {
     if (-not $vscodeEntry.Contains($required)) { throw "VS Code entry point must initialize isolated settings only when they are missing: $required" }
 }
@@ -89,6 +90,7 @@ foreach ($requiredFile in @(
     "scripts\test-lsp-hover.js",
     "vscode-extensions\manifest.json",
     "examples\hello\hello.ipkg",
+    "examples\hello\.gitignore",
     "vscode\idris2\extensions.json"
 )) {
     if (-not (Test-Path -LiteralPath (Join-Path $repoRoot $requiredFile))) {

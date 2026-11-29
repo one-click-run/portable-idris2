@@ -43,6 +43,50 @@ function Read-BundledExtensionManifest {
     return $manifest
 }
 
+function Ensure-PortableVSCodeSettings([string]$LspLauncher) {
+    $userData = Join-Path $data "vscode-user-data"
+    $userSettingsDir = Join-Path $userData "User"
+    New-Item -ItemType Directory -Path $userSettingsDir -Force | Out-Null
+    $settingsPath = Join-Path $userSettingsDir "settings.json"
+    $lspLogFile = Join-Path $data "idris2-lsp.log"
+
+    if (-not (Test-Path -LiteralPath $settingsPath -PathType Leaf)) {
+        $isolatedSettings = [ordered]@{
+            "extensions.autoCheckUpdates" = $false
+            "extensions.autoUpdate" = $false
+            "telemetry.telemetryLevel" = "off"
+            "idris2-lsp.path" = $LspLauncher
+            "idris2-lsp.logFile" = $lspLogFile
+            "idris2-lsp.trace.server" = "messages"
+        }
+        [IO.File]::WriteAllText($settingsPath, (($isolatedSettings | ConvertTo-Json) + [Environment]::NewLine), [Text.UTF8Encoding]::new($false))
+    } else {
+        $existingSettings = Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json
+        $changed = $false
+        if ($null -eq $existingSettings.PSObject.Properties["idris2-lsp.path"] -or $existingSettings."idris2-lsp.path" -ne $LspLauncher) {
+            $existingSettings | Add-Member -NotePropertyName "idris2-lsp.path" -NotePropertyValue $LspLauncher -Force
+            $changed = $true
+        }
+        if ($null -eq $existingSettings.PSObject.Properties["idris2-lsp.logFile"] -or $existingSettings."idris2-lsp.logFile" -ne $lspLogFile) {
+            $existingSettings | Add-Member -NotePropertyName "idris2-lsp.logFile" -NotePropertyValue $lspLogFile -Force
+            $changed = $true
+        }
+        if ($null -eq $existingSettings.PSObject.Properties["idris2-lsp.trace.server"]) {
+            $existingSettings | Add-Member -NotePropertyName "idris2-lsp.trace.server" -NotePropertyValue "messages" -Force
+            $changed = $true
+        }
+        if ($changed) {
+            [IO.File]::WriteAllText($settingsPath, (($existingSettings | ConvertTo-Json -Depth 8) + [Environment]::NewLine), [Text.UTF8Encoding]::new($false))
+        }
+    }
+
+    $writtenSettings = Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json
+    if ($writtenSettings.'idris2-lsp.path' -ne $LspLauncher) {
+        throw "The isolated VS Code settings do not point at the bundled Idris 2 LSP launcher."
+    }
+    return [pscustomobject]@{ UserData = $userData; Settings = $settingsPath }
+}
+
 function Install-BundledExtensions([string]$VSCode, $Manifest) {
     $versionText = @(& $VSCode --version 2>&1)[0]
     if ($LASTEXITCODE -ne 0 -or -not $versionText) { throw "VS Code could not report its version." }
@@ -52,17 +96,7 @@ function Install-BundledExtensions([string]$VSCode, $Manifest) {
 
     $userData = Join-Path $data "vscode-user-data"
     $extensionsDir = Join-Path $data "vscode-extensions"
-    $userSettingsDir = Join-Path $userData "User"
-    New-Item -ItemType Directory -Path $extensionsDir, $userSettingsDir -Force | Out-Null
-    $settingsPath = Join-Path $userSettingsDir "settings.json"
-    if (-not (Test-Path -LiteralPath $settingsPath -PathType Leaf)) {
-        $isolatedSettings = [ordered]@{
-            "extensions.autoCheckUpdates" = $false
-            "extensions.autoUpdate" = $false
-            "telemetry.telemetryLevel" = "off"
-        }
-        [IO.File]::WriteAllText($settingsPath, (($isolatedSettings | ConvertTo-Json) + [Environment]::NewLine), [Text.UTF8Encoding]::new($false))
-    }
+    New-Item -ItemType Directory -Path $extensionsDir, $userData -Force | Out-Null
 
     $installed = @(& $VSCode --user-data-dir $userData --extensions-dir $extensionsDir --list-extensions --show-versions 2>&1)
     if ($LASTEXITCODE -ne 0) { throw "VS Code could not inspect the portable extension directory." }
@@ -79,7 +113,7 @@ function Install-BundledExtensions([string]$VSCode, $Manifest) {
         $expected = "$($extension.id)@$($extension.version)"
         if ($installed -notcontains $expected) { throw "Portable extension verification failed: $expected" }
     }
-    return [pscustomobject]@{ UserData = $userData; Settings = $settingsPath; Extensions = $extensionsDir }
+    return [pscustomobject]@{ UserData = $userData; Extensions = $extensionsDir }
 }
 
 $packState = Join-Path $data "pack-state"
@@ -107,25 +141,12 @@ $lspLauncher = Join-Path $root "Launch-Idris2-LSP.exe"
 if (-not (Test-Path -LiteralPath $mainFile -PathType Leaf)) { throw "Bundled Idris 2 example is missing: $mainFile" }
 if (-not (Test-Path -LiteralPath $lspLauncher -PathType Leaf)) { throw "Idris 2 LSP launcher is missing: $lspLauncher" }
 
-# These settings belong only to this dedicated workspace. User settings and
-# the example folder's normal .vscode settings are never modified.
-$workspaceFile = Join-Path $root "Portable-Idris2.code-workspace"
-$workspaceDefinition = [ordered]@{
-    folders = @([ordered]@{ path = $workspace })
-    settings = [ordered]@{
-        "idris2-lsp.path" = $lspLauncher
-        "idris2-lsp.logFile" = (Join-Path $data "idris2-lsp.log")
-        "idris2-lsp.trace.server" = "messages"
-    }
-}
-[IO.File]::WriteAllText($workspaceFile, (($workspaceDefinition | ConvertTo-Json -Depth 8) + [Environment]::NewLine), [Text.UTF8Encoding]::new($false))
-$writtenWorkspace = Get-Content -LiteralPath $workspaceFile -Raw | ConvertFrom-Json
-if ($writtenWorkspace.settings.'idris2-lsp.path' -ne $lspLauncher) {
-    throw "The dedicated VS Code workspace does not point at the bundled Idris 2 LSP launcher."
-}
+# These settings belong only to this isolated VS Code profile. The user's normal
+# VS Code settings and the example folder's .vscode settings are never modified.
+$portableSettings = Ensure-PortableVSCodeSettings $lspLauncher
 $extensionManifest = Read-BundledExtensionManifest
 if ($Check) {
-    Write-Host "VS Code Idris 2 workspace configuration OK: $workspaceFile" -ForegroundColor Green
+    Write-Host "VS Code Idris 2 configuration OK: $($portableSettings.Settings)" -ForegroundColor Green
     Write-Host "Bundled VSIX checksums OK." -ForegroundColor Green
     exit 0
 }
@@ -136,5 +157,5 @@ if ($CheckExtensions) {
     Write-Host "Offline VS Code extension installation OK: $($portableCode.Extensions)" -ForegroundColor Green
     exit 0
 }
-& $resolvedCode --user-data-dir $portableCode.UserData --extensions-dir $portableCode.Extensions --new-window $workspaceFile
+& $resolvedCode --user-data-dir $portableCode.UserData --extensions-dir $portableCode.Extensions --new-window $workspace
 if ($LASTEXITCODE -ne 0) { throw "VS Code failed to start (exit code $LASTEXITCODE)." }

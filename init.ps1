@@ -206,6 +206,33 @@ try {
     }
     Move-Item -LiteralPath $staging -Destination $destination
 
+    $exampleHello = Join-Path $destination "examples\hello"
+    $exampleGit = Join-Path $exampleHello ".git"
+    if ((Test-Path -LiteralPath $exampleHello -PathType Container) -and -not (Test-Path -LiteralPath $exampleGit)) {
+        $bundledGit = Join-Path $destination "msys2\usr\bin\git.exe"
+        $gitExe = if (Test-Path -LiteralPath $bundledGit -PathType Leaf) {
+            $bundledGit
+        } else {
+            $cmd = Get-Command "git" -ErrorAction SilentlyContinue
+            if ($cmd) { $(if ($cmd.Source) { $cmd.Source } else { $cmd.Path }) } else { $null }
+        }
+        if ($gitExe) {
+            $previousPath = $env:PATH
+            try {
+                if ($gitExe -eq $bundledGit) {
+                    $env:PATH = "$(Join-Path $destination 'msys2\usr\bin');$env:PATH"
+                }
+                & $gitExe -c init.defaultBranch=main -C $exampleHello init | Out-Null
+                if ($LASTEXITCODE -eq 0) {
+                    & $gitExe -C $exampleHello add -A | Out-Null
+                    & $gitExe -C $exampleHello -c user.name="Portable Idris 2" -c user.email="portable-idris2@localhost" commit -m "Initial hello example" | Out-Null
+                }
+            } finally {
+                $env:PATH = $previousPath
+            }
+        }
+    }
+
     $launcherContent = @"
 @echo off
 cd /d "%~dp0"

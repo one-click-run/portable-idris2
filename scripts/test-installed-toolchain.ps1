@@ -55,6 +55,9 @@ try {
     if ($chezOutput -ne "Hello from portable Idris 2!") { throw "Unexpected Chez output: $chezOutput" }
 
     if ($isFull) {
+        if (-not (Test-Path -LiteralPath (Join-Path $rootPath "examples\hello\.git") -PathType Container)) {
+            throw "Bundled hello example was not initialized as a git repository."
+        }
         & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $rootPath "Open-PortableIdris2-VSCode.ps1") -Check
         if ($LASTEXITCODE -ne 0) { throw "VS Code integration check failed." }
         & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $rootPath "Open-PortableIdris2-VSCode.ps1") -CheckExtensions

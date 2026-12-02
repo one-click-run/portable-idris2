@@ -18,3 +18,21 @@ jobs:
         shell: powershell
         run: .\scripts\test.ps1
 
+
+  shell:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Linux scripts
+        run: |
+          for f in init.sh linux/idris2 linux/enter-portable-idris2.sh scripts/test-installed-toolchain.sh; do
+            sh -n "$f"
+          done
+          bash -n scripts/build-toolchain-linux.sh
+          shellcheck --severity=warning init.sh linux/idris2 linux/enter-portable-idris2.sh \
+            scripts/test-installed-toolchain.sh scripts/build-toolchain-linux.sh
+      - name: Check that the Idris 2 Linux patch applies to the pinned release
+        run: |
+          git -c advice.detachedHead=false clone --quiet --depth 1 --branch v0.8.0 \
+            https://github.com/idris-lang/Idris2.git "$RUNNER_TEMP/Idris2"
+          git -C "$RUNNER_TEMP/Idris2" apply --check "$GITHUB_WORKSPACE/patches/idris2-linux-portable-launcher.patch"

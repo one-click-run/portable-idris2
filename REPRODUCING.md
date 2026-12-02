@@ -119,3 +119,20 @@ if ($actual -ne $expected) { throw "SHA-256 mismatch" }
 - 上游 Git 仓库和下载地址也可能移动或消失。
 
 因此，Release 的 `.sha256` 用于验证“下载到的是否为我们发布的原包”，不表示任意重建都应得到同一哈希。为了保证用户以后仍能安装，正式运行所需的完整 Core/Full ZIP 和校验文件由 `one-click-run` 自己的 Release 托管；复现脚本依赖网络，只承担透明审计与重建职责，不是用户安装时的依赖。
+
+## Linux Core 是怎样产生的
+
+1. GitHub Actions 在 `debian:bullseye` 容器中安装 Git、Make、GCC 和 GMP 头文件；x86-64 与 aarch64 分别在对应架构的 runner 上原生构建。选择 Debian 11 是为了让产物只要求 glibc ≥ 2.31。
+2. `scripts/build-toolchain-linux.sh` 按 tag 克隆 Idris 2 和 Chez Scheme，记录 tag 实际解析出的完整 commit。
+3. 脚本应用 `patches/idris2-linux-portable-launcher.patch`，让生成的启动脚本显式调用 Chez，而不是依赖已编译文件中写死构建机路径的 `#!` 行；并给 Chez 版本探测命令中的路径加引号，避免路径含空格时 `C__collect_safe` 被静默降级。
+4. Chez Scheme 以线程支持、无 curses/X11 编译；随后用它从官方 bootstrap 源码自举 Idris 2 并安装标准库。`PREFIX` 被导出给所有递归 make，标准库只会装进暂存目录。
+5. 脚本组装 payload，用仓库内的 `linux/idris2` 替换编译器启动器，写入 manifest 和 SBOM，把 payload 复制到带空格的路径执行自检，再生成 `.tar.gz` 和 SHA-256。
+6. 产物在容器内做离线安装和验收测试，再在较新的 Ubuntu 宿主机上重复测试，最后上传到 `toolchain` Release。
+
+本地复现：
+
+```sh
+./scripts/build-toolchain-linux.sh --idris-version v0.8.0 --chez-version v10.4.1
+```
+
+`.tar.gz` 使用固定的条目顺序、属主和 gzip 头，但同样不承诺逐字节一致。

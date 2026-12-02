@@ -1,0 +1,77 @@
+diff --git a/src/Compiler/Scheme/Chez.idr b/src/Compiler/Scheme/Chez.idr
+index 802fba0..7287c3f 100644
+--- a/src/Compiler/Scheme/Chez.idr
++++ b/src/Compiler/Scheme/Chez.idr
+@@ -59,7 +59,7 @@ chezVersion chez = do
+     pure $ parseVersion output
+   where
+   cmd : String
+-  cmd = chez ++ " --version 2>&1"
++  cmd = escapeArg chez ++ " --version 2>&1"
+ 
+ unsupportedCallingConvention : Maybe Version -> Bool
+ unsupportedCallingConvention Nothing = True
+@@ -410,13 +410,29 @@ startChezPreamble = """
+ 
+   """
+ 
+-startChez : String -> String -> String
+-startChez appdir target = startChezPreamble ++ """
++||| Escape a string for use inside a double-quoted POSIX shell word.
++shDoubleQuoted : String -> String
++shDoubleQuoted = concatMap escape . unpack
++  where
++    escape : Char -> String
++    escape '"' = "\\\""
++    escape '$' = "\\$"
++    escape '`' = "\\`"
++    escape '\\' = "\\\\"
++    escape c = cast c
++
++||| Start the program through Chez explicitly instead of through the `#!` line
++||| of the compiled file: the kernel splits a `#!` interpreter path at the first
++||| space and the absolute path stops working once the toolchain is moved.
++||| `CHEZ` from the environment wins, so a relocated toolchain can supply its
++||| own Scheme; otherwise the Scheme used at compile time is run.
++startChez : String -> String -> String -> String -> String
++startChez chez appdir target progType = startChezPreamble ++ """
+   export LD_LIBRARY_PATH="$DIR/\{ appdir }:$LD_LIBRARY_PATH"
+   export DYLD_LIBRARY_PATH="$DIR/\{ appdir }:$DYLD_LIBRARY_PATH"
+   export IDRIS2_INC_SRC="$DIR/\{ appdir }"
+ 
+-  "$DIR/\{ target }" "$@"
++  exec "${CHEZ:-\{ shDoubleQuoted chez }}" \{ progType } "$DIR/\{ target }" "$@"
+   """
+ 
+ startChezCmd : String -> String -> String -> String -> String
+@@ -571,9 +587,9 @@ compileToSSInc c mods libs appdir tm outfile
+          pure ()
+ 
+ 
+-makeSh : String -> String -> String -> Core ()
+-makeSh outShRel appdir outAbs
+-    = do Right () <- coreLift $ writeFile outShRel (startChez appdir outAbs)
++makeSh : String -> String -> String -> String -> String -> Core ()
++makeSh chez outShRel appdir outAbs progType
++    = do Right () <- coreLift $ writeFile outShRel (startChez chez appdir outAbs progType)
+             | Left err => throw (FileErr outShRel err)
+          pure ()
+ 
+@@ -611,7 +627,7 @@ compileExprWhole makeitso c s tmpDir outputDir tm outfile
+          let outShRel = outputDir </> outfile
+          if isWindows
+             then makeShWindows chez outShRel appDirRel (if makeitso then outSoFile else outSsFile) "--program"
+-            else makeSh outShRel appDirRel (if makeitso then outSoFile else outSsFile)
++            else makeSh chez outShRel appDirRel (if makeitso then outSoFile else outSsFile) "--program"
+          coreLift_ $ chmodRaw outShRel 0o755
+          pure (Just outShRel)
+ 
+@@ -641,7 +657,7 @@ compileExprInc makeitso c s tmpDir outputDir tm outfile
+          let outShRel = outputDir </> outfile
+          if isWindows
+             then makeShWindows chez outShRel appDirRel outSsFile "--script"
+-            else makeSh outShRel appDirRel outSsFile
++            else makeSh chez outShRel appDirRel outSsFile "--script"
+          coreLift_ $ chmodRaw outShRel 0o755
+          pure (Just outShRel)
+ 

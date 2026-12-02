@@ -2,3 +2,5 @@
 dist/
 *.zip
 *.sha256
+.build-linux/
+*.tar.gz

@@ -51,3 +51,29 @@ not claim byte-for-byte reproducibility across machines. Upstream network URLs
 can disappear; the exact commits, checksums, patches, and published runtime ZIP
 remain sufficient to audit what an existing release contains. Preserved source
 inputs can be substituted for the same commits without changing the recipe.
+
+## Linux
+
+The Linux Core archive is built by `scripts/build-toolchain-linux.sh` on the
+machine's own architecture (x86_64 or aarch64). It needs git, make, a C
+compiler and GMP headers (`libgmp-dev`, or `--gmp-prefix DIR`):
+
+```sh
+./scripts/build-toolchain-linux.sh --idris-version v0.8.0 --chez-version v10.4.1
+./scripts/test-installed-toolchain.sh .build-linux/payload
+```
+
+It applies `patches/idris2-linux-portable-launcher.patch` so that generated
+launchers run Chez explicitly instead of relying on the `#!` line of the
+compiled program, which holds the build machine's absolute Scheme path and
+breaks on relocation or on paths containing spaces. The same patch quotes the
+Scheme path in the compiler's `chez --version` probe; upstream leaves it
+unquoted, so on such paths the probe silently fails and `C__collect_safe`
+foreign calls are downgraded to plain C calls. The compiler launcher in
+the archive is the repository's `linux/idris2`, which selects the bundled
+prefix and Scheme relative to its own location.
+
+On machines with less than about 4 GB of free memory, pass `--low-memory`. It
+makes Chez collect garbage aggressively and, if the compiler's final native
+compilation runs out of memory, repeats that step on its own. The archive
+contents are unchanged.

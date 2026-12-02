@@ -1,0 +1,24 @@
+#!/bin/sh
+# Portable Idris 2 launcher for Linux.
+#
+# Locates the toolchain relative to this file (symlinks are resolved), so the
+# folder can be moved or renamed and this file can be linked into any PATH
+# directory. The bundled compiler, standard library and Chez Scheme are always
+# selected, regardless of IDRIS2_PREFIX or CHEZ inherited from the caller.
+#
+# Upstream launchers execute idris2.so through its `#!` line, which holds the
+# absolute Scheme path of the build machine. This launcher runs Chez
+# explicitly instead.
+
+set -e
+
+self=$(readlink -f -- "$0")
+root=$(dirname -- "$(dirname -- "$self")")
+app="$root/idris2/bin/idris2_app"
+
+export IDRIS2_PREFIX="$root/idris2"
+export CHEZ="$root/chez/bin/scheme"
+export IDRIS2_INC_SRC="$app"
+export LD_LIBRARY_PATH="$app${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+
+exec "$CHEZ" --program "$app/idris2.so" "$@"

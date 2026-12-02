@@ -1,12 +1,17 @@
 # portable-idris2
 
-在当前目录生成完整、可移动的 Windows Idris 2 开发环境。
+在当前目录生成完整、可移动的 Idris 2 开发环境。
 
 项目同时发布 Core 和 Full 两种环境。Core 包含 Idris 2、标准库和带线程
 支持的 Chez Scheme；Full 额外包含 Pack、`idris2-lsp`、Git、MSYS2、GCC/GMP
 及 RefC 工具链。两者都不会永久修改系统 `PATH`，复制或改名整个目录后仍可使用。
 
-目前仅支持 Windows x86-64。
+| 平台 | Core | Full |
+| --- | --- | --- |
+| Windows x86-64 | ✅ | ✅ |
+| Linux x86-64 / aarch64（glibc ≥ 2.31） | ✅ | 尚未提供 |
+
+Linux 用法见下文 [Linux](#linux)。
 
 发布包承诺的组件在下载完成后均可离线使用。启动器不会调用 Pack、检查更新或自动下载内容。
 
@@ -72,6 +77,56 @@ irm "https://raw.githubusercontent.com/one-click-run/portable-idris2/main/init.p
 ```powershell
 $env:ONE_CLICK_RUN_PORTABLE_IDRIS2_SELECTED_ASSET = "portable-idris2-full-0.8.0-windows-x86_64.zip"
 irm "https://raw.githubusercontent.com/one-click-run/portable-idris2/main/init.ps1" | iex
+```
+
+## Linux
+
+在希望创建环境的目录中执行：
+
+```sh
+curl -fsSL "https://raw.githubusercontent.com/one-click-run/portable-idris2/main/init.sh" | sh
+```
+
+安装器自动选择与本机架构（x86-64 或 aarch64）对应的 Core 包，校验 SHA-256，
+解压后先编译运行一次 Hello World 自检，再放到 `OCR-portable-idris2-<版本>`。
+只需要 `curl`、`tar` 和 `sha256sum`，不需要 root 权限，也不会写入该目录以外的位置。
+
+使用方式三选一：
+
+```sh
+# 1. 进入一个已配置好的子 shell，exit 退出
+./OCR-portable-idris2-0.8.0/enter-portable-idris2.sh
+
+# 2. 在当前 shell 中启用
+eval "$(./OCR-portable-idris2-0.8.0/enter-portable-idris2.sh --print-env)"
+
+# 3. 把启动器链接进 PATH，任何 shell 和编辑器都能直接调用 idris2
+ln -s "$PWD/OCR-portable-idris2-0.8.0/bin/idris2" ~/.local/bin/idris2
+```
+
+`bin/idris2` 总是根据自身位置（会解析符号链接）选择包内的编译器、标准库和
+Chez Scheme，不受外部 `IDRIS2_PREFIX`、`CHEZ` 影响。编译出的程序通过包内
+Scheme 运行，在环境外也可以直接执行；整个目录移动后，在环境内重新编译即可。
+
+离线安装时，把 `.tar.gz` 和相邻的 `.sha256` 一起复制到目标机器：
+
+```sh
+sh init.sh --archive ./portable-idris2-0.8.0-linux-x86_64.tar.gz
+```
+
+Linux 包由 `scripts/build-toolchain-linux.sh` 在 Debian 11 容器中从固定 tag
+构建，并应用一个公开补丁 `patches/idris2-linux-portable-launcher.patch`：上游生成的
+程序启动脚本通过已编译文件的 `#!` 行执行 Chez，而该行写死了构建机上的绝对路径，
+内核还会在路径中的第一个空格处截断它。补丁改为由启动脚本显式调用
+`"$CHEZ" --program`，并在未设置 `CHEZ` 时回退到编译时所用的 Scheme。补丁同时给
+Chez 版本探测命令中的 Scheme 路径加上引号；上游未加引号，路径含空格时探测会静默失败，
+`C__collect_safe` 外部调用随之被降级为普通 C 调用。
+
+在本地自行构建（内存不足 4 GB 时加 `--low-memory`）：
+
+```sh
+./scripts/build-toolchain-linux.sh            # 需要 git、make、gcc 和 GMP 头文件
+./scripts/test-installed-toolchain.sh .build-linux/payload
 ```
 
 ## 特性

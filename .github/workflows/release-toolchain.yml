@@ -13,6 +13,7 @@ on:
       - THIRD_PARTY_NOTICES.md
       - examples/**
       - bin/**
+      - linux/**
       - native/**
       - patches/**
       - scripts/**
@@ -46,7 +47,8 @@ permissions:
   contents: write
 
 concurrency:
-  group: publish-toolchain
+  # Branch runs only build and test; keep them from cancelling a publish on main.
+  group: publish-toolchain-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -168,16 +170,17 @@ jobs:
           }
 
       - name: Publish organization-hosted assets
+        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@5113cdc90fd4d541c801c55356214017bf5ae34b # v3
         with:
           tag_name: toolchain
           name: Portable Idris 2 toolchain
           body: |
-            Windows x86-64 portable Idris 2 toolchains built from pinned upstream sources.
+            Portable Idris 2 toolchains built from pinned upstream sources for Windows x86-64 (ZIP) and Linux x86-64/aarch64 (tar.gz).
 
-            Core contains Idris 2 and Chez Scheme. Full adds Pack, idris2-lsp, Git, MSYS2, GCC/GMP, and the RefC backend toolchain.
+            Core contains Idris 2 and Chez Scheme. The Windows Full edition adds Pack, idris2-lsp, Git, MSYS2, GCC/GMP, and the RefC backend toolchain.
 
-            Every ZIP has a matching SHA-256 file. The installer refuses unverified archives.
+            Every archive has a matching SHA-256 file. The installers refuse unverified archives.
 
             Build source: `${{ github.sha }}`
             Build log: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -191,6 +194,7 @@ jobs:
             ${{ runner.temp }}/dist/*.json
 
       - name: End-to-end test the public one-line installer
+        if: github.ref == 'refs/heads/main'
         shell: powershell
         run: |
           $assets = Get-ChildItem "$env:RUNNER_TEMP\dist\portable-idris2-*.zip"
@@ -213,3 +217,108 @@ jobs:
             }
           }
 
+
+  build-linux:
+    name: build-linux (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    # Building on Debian 11 keeps the binaries compatible with glibc 2.31 and
+    # newer (Ubuntu 20.04+, Debian 11+, Fedora, Arch, ...).
+    container: debian:bullseye
+    timeout-minutes: 90
+    steps:
+      - name: Install build dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git make gcc libc6-dev libgmp-dev curl
+
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Build the Core toolchain from source
+        shell: bash
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          ./scripts/build-toolchain-linux.sh \
+            --idris-version '${{ inputs.idris2 || 'v0.8.0' }}' \
+            --chez-version '${{ inputs.chez || 'v10.4.1' }}' \
+            --output-dir "$RUNNER_TEMP/dist"
+
+      - name: Air-gapped local archive installation test
+        shell: bash
+        run: |
+          export HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9
+          asset=$(ls "$RUNNER_TEMP"/dist/portable-idris2-*-linux-${{ matrix.arch }}.tar.gz)
+          test_root="$RUNNER_TEMP/offline core"
+          mkdir -p "$test_root"
+          cd "$test_root"
+          sh "$GITHUB_WORKSPACE/init.sh" --archive "$asset" --name offline-core
+          "$GITHUB_WORKSPACE/scripts/test-installed-toolchain.sh" "$test_root/OCR-portable-idris2-offline-core"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: toolchain-linux-${{ matrix.arch }}
+          path: ${{ runner.temp }}/dist/*
+          if-no-files-found: error
+
+  publish-linux:
+    name: publish-linux (${{ matrix.arch }})
+    needs: build-linux
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: toolchain-linux-${{ matrix.arch }}
+          path: ${{ runner.temp }}/dist
+
+      - name: Test on a newer distribution than the build container
+        run: |
+          asset=$(ls "$RUNNER_TEMP"/dist/portable-idris2-*-linux-${{ matrix.arch }}.tar.gz)
+          test_root="$RUNNER_TEMP/host-test"
+          mkdir -p "$test_root"
+          cd "$test_root"
+          sh "$GITHUB_WORKSPACE/init.sh" --archive "$asset" --name host
+          "$GITHUB_WORKSPACE/scripts/test-installed-toolchain.sh" "$test_root/OCR-portable-idris2-host"
+
+      - name: Publish organization-hosted assets
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@5113cdc90fd4d541c801c55356214017bf5ae34b # v3
+        with:
+          tag_name: toolchain
+          name: Portable Idris 2 toolchain
+          prerelease: false
+          make_latest: false
+          overwrite_files: true
+          files: |
+            ${{ runner.temp }}/dist/*.tar.gz
+            ${{ runner.temp }}/dist/*.sha256
+            ${{ runner.temp }}/dist/*.json
+
+      - name: End-to-end test the public one-line installer
+        if: github.ref == 'refs/heads/main'
+        run: |
+          asset=$(basename "$(ls "$RUNNER_TEMP"/dist/portable-idris2-*-linux-${{ matrix.arch }}.tar.gz)")
+          test_root="$RUNNER_TEMP/e2e"
+          mkdir -p "$test_root"
+          cd "$test_root"
+          curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/init.sh" |
+            ONE_CLICK_RUN_PORTABLE_IDRIS2_SELECTED_ASSET="$asset" \
+            ONE_CLICK_RUN_PORTABLE_IDRIS2_INSTALL_NAME=e2e sh
+          "$GITHUB_WORKSPACE/scripts/test-installed-toolchain.sh" "$test_root/OCR-portable-idris2-e2e"

@@ -57,6 +57,10 @@ else
 fi
 command -v tar >/dev/null || die "tar is required"
 
+json_strings() { # key: print each "key": "value" string value from JSON on stdin
+    grep -o "\"$1\": *\"[^\"]*\"" | sed 's/^"[^"]*": *"//; s/"$//'
+}
+
 download() { # url destination
     curl --fail --location --retry 8 --retry-delay 2 --retry-all-errors \
         --continue-at - --output "$2" "$1" ||
@@ -85,8 +89,9 @@ else
         -H "Accept: application/vnd.github+json" -H "User-Agent: one-click-run-portable-idris2" \
         "https://api.github.com/repos/$repository/releases/tags/$release_tag") ||
         die "could not read the release"
-    assets=$(printf '%s\n' "$release_json" |
-        sed -n 's/.*"name": *"\([^"]*\)".*/\1/p' | grep -E "$asset_pattern" || true)
+    # The API returns minified JSON on one line, so extract every field match
+    # rather than one per line.
+    assets=$(printf '%s\n' "$release_json" | json_strings name | grep -E "$asset_pattern" || true)
     [ -n "$assets" ] || die "the release has no Linux $arch toolchain yet"
 
     if [ -n "$selected_asset" ]; then
@@ -122,9 +127,8 @@ if [ -e "$destination" ]; then
 fi
 
 asset_url() { # name
-    printf '%s\n' "$release_json" |
-        sed -n 's/.*"browser_download_url": *"\([^"]*\)".*/\1/p' |
-        grep -F "/$1" | grep -E "/$(printf '%s' "$1" | sed 's/[.]/\\./g')\$" | head -n1
+    printf '%s\n' "$release_json" | json_strings browser_download_url |
+        awk -v name="$1" 'substr($0, length($0) - length(name)) == "/" name { print; exit }'
 }
 
 work="$install_base/.$folder_name.installing"

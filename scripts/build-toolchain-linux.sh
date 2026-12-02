@@ -214,7 +214,10 @@ chez_commit=$(git -C "$chez_source" rev-parse HEAD)
 repository_commit=${GITHUB_SHA:-$(git -C "$repo_root" rev-parse HEAD)}
 patch_sha=$(sha256sum "$payload/patches/$patch_name" | cut -d' ' -f1)
 created=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-glibc=$(ldd --version 2>/dev/null | head -n1 | grep -oE '[0-9]+\.[0-9]+$' || echo unknown)
+# `getconf` prints one line ("glibc 2.28"); `ldd --version | head` can fail
+# under pipefail when head closes the pipe early.
+glibc=$(getconf GNU_LIBC_VERSION 2>/dev/null | awk '{ print $2 }')
+glibc=${glibc:-unknown}
 
 cat >"$payload/SOURCE-MANIFEST.json" <<EOF
 {

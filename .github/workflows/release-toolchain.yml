@@ -288,6 +288,13 @@ jobs:
           name: toolchain-linux-${{ matrix.arch }}
           path: ${{ runner.temp }}/dist
 
+      - name: Validate the manifest and SBOM
+        run: |
+          for f in "$RUNNER_TEMP"/dist/*.json; do
+            python3 -c 'import json, sys; json.load(open(sys.argv[1]))' "$f"
+            echo "valid JSON: $(basename "$f")"
+          done
+
       - name: Test on a newer distribution than the build container
         run: |
           asset=$(ls "$RUNNER_TEMP"/dist/portable-idris2-*-linux-${{ matrix.arch }}.tar.gz)

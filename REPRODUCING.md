@@ -122,7 +122,7 @@ if ($actual -ne $expected) { throw "SHA-256 mismatch" }
 
 ## Linux Core 是怎样产生的
 
-1. GitHub Actions 在 `debian:bullseye` 容器中安装 Git、Make、GCC 和 GMP 头文件；x86-64 与 aarch64 分别在对应架构的 runner 上原生构建。选择 Debian 11 是为了让产物只要求 glibc ≥ 2.31。
+1. GitHub Actions 在 `almalinux:8` 容器中安装 Git、Make、GCC 和 GMP 头文件；x86-64 与 aarch64 分别在对应架构的 runner 上原生构建。选择 AlmaLinux 8（维护至 2029 年）是为了让产物只要求 glibc ≥ 2.28。
 2. `scripts/build-toolchain-linux.sh` 按 tag 克隆 Idris 2 和 Chez Scheme，记录 tag 实际解析出的完整 commit。
 3. 脚本应用 `patches/idris2-linux-portable-launcher.patch`，让生成的启动脚本显式调用 Chez，而不是依赖已编译文件中写死构建机路径的 `#!` 行；并给 Chez 版本探测命令中的路径加引号，避免路径含空格时 `C__collect_safe` 被静默降级。
 4. Chez Scheme 以线程支持、无 curses/X11 编译；随后用它从官方 bootstrap 源码自举 Idris 2 并安装标准库。`PREFIX` 被导出给所有递归 make，标准库只会装进暂存目录。

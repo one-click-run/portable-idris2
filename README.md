@@ -9,7 +9,7 @@
 | 平台 | Core | Full |
 | --- | --- | --- |
 | Windows x86-64 | ✅ | ✅ |
-| Linux x86-64 / aarch64（glibc ≥ 2.31） | ✅ | 尚未提供 |
+| Linux x86-64 / aarch64（glibc ≥ 2.28） | ✅ | 尚未提供 |
 
 Linux 用法见下文 [Linux](#linux)。
 
@@ -114,7 +114,7 @@ Scheme 运行，在环境外也可以直接执行；整个目录移动后，在�
 sh init.sh --archive ./portable-idris2-0.8.0-linux-x86_64.tar.gz
 ```
 
-Linux 包由 `scripts/build-toolchain-linux.sh` 在 Debian 11 容器中从固定 tag
+Linux 包由 `scripts/build-toolchain-linux.sh` 在 AlmaLinux 8 容器中从固定 tag
 构建，并应用一个公开补丁 `patches/idris2-linux-portable-launcher.patch`：上游生成的
 程序启动脚本通过已编译文件的 `#!` 行执行 Chez，而该行写死了构建机上的绝对路径，
 内核还会在路径中的第一个空格处截断它。补丁改为由启动脚本显式调用

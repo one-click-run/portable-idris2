@@ -29,7 +29,7 @@ The installer verifies SHA-256 before extracting the archive.
 The Linux Core archive (`portable-idris2-<version>-linux-<arch>.tar.gz`) gives
 the same guarantee as the Windows Core ZIP: Idris 2 compilation, the standard
 libraries, the Chez Scheme backend, and the included examples work offline. It
-depends only on the system C library (glibc 2.31 or newer). For an air-gapped
+depends only on the system C library (glibc 2.28 or newer). For an air-gapped
 installation, copy the archive together with its `.sha256` file and run:
 
 ```sh

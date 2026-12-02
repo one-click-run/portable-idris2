@@ -229,15 +229,15 @@ jobs:
           - arch: aarch64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
-    # Building on Debian 11 keeps the binaries compatible with glibc 2.31 and
-    # newer (Ubuntu 20.04+, Debian 11+, Fedora, Arch, ...).
-    container: debian:bullseye
+    # Building on AlmaLinux 8 (supported until 2029) keeps the binaries
+    # compatible with glibc 2.28 and newer: RHEL/Alma/Rocky 8+, Ubuntu 18.10+,
+    # Debian 10+, Fedora, Arch, ...
+    container: almalinux:8
     timeout-minutes: 90
     steps:
       - name: Install build dependencies
         run: |
-          apt-get update
-          apt-get install -y --no-install-recommends ca-certificates git make gcc libc6-dev libgmp-dev curl
+          dnf install -y git make gcc gmp-devel tar gzip findutils diffutils which
 
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 

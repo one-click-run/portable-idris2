@@ -12,6 +12,7 @@ on:
       - OFFLINE-GUARANTEE.md
       - THIRD_PARTY_NOTICES.md
       - examples/**
+      - bin/**
       - native/**
       - patches/**
       - scripts/**

@@ -14,6 +14,11 @@ Each archive contains `SOURCE-MANIFEST.json`, `SBOM.spdx.json`, third-party
 notices and licenses, and `OFFLINE-GUARANTEE.md`. The manifest and SBOM are also
 published as separate Release assets.
 
+Source tags such as `v0.8.0-r1` identify packaging revisions for the pinned
+Idris release. The fixed `toolchain` Release is refreshed with the rebuilt
+archives; its build source and each manifest's `repositoryCommit` identify the
+recipe used. A packaging revision leaves the upstream compiler version unchanged.
+
 The Full build also compiles `native/Launch-Idris2-LSP.c` with the GCC included
 in the bundled MSYS2 tree. Chez on Windows emits LF-only LSP headers, while VS
 Code requires the protocol's CRLF framing. The native proxy launches the exact
@@ -23,6 +28,13 @@ canonicalizes LSP headers. Its exact source is retained in the ZIP under
 Full also fetches the pinned VSIX declared by `vscode-extensions/manifest.json`
 from this organization's input Release, verifies its SHA-256, and stores it in
 the payload. No extension download occurs at runtime.
+
+After compiling the native proxy, the Full build replaces the upstream
+`bin/idris2-lsp.cmd` with the repository's wrapper of the same name. It routes
+PATH-based invocations through the proxy so that the bundled Chez and Idris
+prefix are selected even outside the portable shell. The installed-toolchain
+test checks this entry with a deliberately invalid Scheme command and compiler
+prefix in the inherited environment.
 
 The normal rebuild command is:
 

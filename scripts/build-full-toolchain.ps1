@@ -264,6 +264,9 @@ $bundledGcc = Join-Path $bundledMsys "mingw64\bin\gcc.exe"
 $env:PATH = "$(Join-Path $bundledMsys 'mingw64\bin');$(Join-Path $bundledMsys 'usr\bin');$env:PATH"
 & $bundledGcc -O2 -municode $launcherSource -o $nativeLauncher
 if ($LASTEXITCODE -ne 0) { throw "Failed to build the native Idris 2 LSP proxy." }
+# A PATH-only launch must configure the bundled runtime just like the editor
+# entry point. The upstream CMD calls an unqualified scheme from the host PATH.
+Copy-Item -LiteralPath (Join-Path $repoRoot "bin\idris2-lsp.cmd") -Destination (Join-Path $portableBin "idris2-lsp.cmd") -Force
 Clear-DirectoryContents (Join-Path $bundledMsys "var\cache\pacman\pkg")
 Clear-DirectoryContents (Join-Path $bundledMsys "tmp")
 Clear-DirectoryContents (Join-Path $bundledMsys "home")

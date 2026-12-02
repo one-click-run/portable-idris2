@@ -10,7 +10,8 @@ $files = @(
     "scripts\build-toolchain.ps1",
     "scripts\build-full-toolchain.ps1",
     "scripts\reproduce-release.ps1",
-    "scripts\test-installed-toolchain.ps1"
+    "scripts\test-installed-toolchain.ps1",
+    "scripts\test-lsp-path.ps1"
 )
 
 foreach ($file in $files) {
@@ -86,8 +87,10 @@ foreach ($requiredFile in @("OFFLINE-GUARANTEE.md", "BUILDING.md", "REPRODUCING.
 }
 foreach ($requiredFile in @(
     "Launch-Idris2-LSP.cmd",
+    "bin\idris2-lsp.cmd",
     "native\Launch-Idris2-LSP.c",
     "scripts\test-lsp-hover.js",
+    "scripts\test-lsp-path.ps1",
     "vscode-extensions\manifest.json",
     "examples\hello\hello.ipkg",
     "examples\hello\.gitignore",

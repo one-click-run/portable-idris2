@@ -1,21 +1,46 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
-const { spawn } = require("node:child_process");
+const { spawn, spawnSync } = require("node:child_process");
 
 const [executable, workingDirectory, documentPath] = process.argv.slice(2);
 if (!executable || !workingDirectory || !documentPath) {
-  throw new Error("Usage: node test-lsp-hover.js <launcher.exe> <working-directory> <Main.idr>");
+  throw new Error("Usage: node test-lsp-hover.js <launcher.exe|idris2-lsp> <working-directory> <Main.idr>");
 }
 
-const child = spawn(executable, [], {
+const throughPath = executable === "idris2-lsp";
+if (throughPath && process.platform !== "win32") {
+  throw new Error("The bare idris2-lsp command test requires Windows.");
+}
+const command = throughPath ? path.join(process.env.SystemRoot, "System32", "cmd.exe") : executable;
+const args = throughPath ? ["/d", "/c", "idris2-lsp"] : [];
+const child = spawn(command, args, {
   cwd: workingDirectory,
   shell: false,
+  windowsHide: true,
   stdio: ["pipe", "pipe", "pipe"],
 });
 let buffer = Buffer.alloc(0);
 let stderr = "";
+let failure;
+let exited = false;
 const pending = new Map();
+const closed = new Promise(resolve => {
+  child.once("close", (code, signal) => {
+    exited = true;
+    fail(new Error(`LSP process exited: ${code}/${signal}.\nstderr: ${stderr}`));
+    resolve({ code, signal });
+  });
+});
+
+function fail(error) {
+  failure ??= error;
+  for (const request of pending.values()) {
+    clearTimeout(request.timer);
+    request.reject(failure);
+  }
+  pending.clear();
+}
 
 function send(message) {
   const body = Buffer.from(JSON.stringify(message), "utf8");
@@ -24,16 +49,45 @@ function send(message) {
 }
 
 function waitFor(id, timeoutMs = 30000) {
+  if (failure) return Promise.reject(failure);
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       pending.delete(id);
       reject(new Error(`Timed out waiting for LSP response ${id}.\nstderr: ${stderr}`));
     }, timeoutMs);
-    pending.set(id, message => {
+    pending.set(id, { timer, resolve, reject });
+  });
+}
+
+function waitForClose(timeoutMs = 10000) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`LSP process did not exit.\nstderr: ${stderr}`)), timeoutMs);
+    closed.then(result => {
       clearTimeout(timer);
-      resolve(message);
+      resolve(result);
     });
   });
+}
+
+async function cleanUp() {
+  for (const request of pending.values()) clearTimeout(request.timer);
+  pending.clear();
+  if (exited) return;
+  if (process.platform === "win32" && child.pid !== undefined) {
+    const taskkill = path.join(process.env.SystemRoot, "System32", "taskkill.exe");
+    const result = spawnSync(taskkill, ["/PID", String(child.pid), "/T", "/F"], {
+      windowsHide: true,
+      encoding: "utf8",
+      timeout: 10000,
+    });
+    if (result.error) throw result.error;
+    if (result.status !== 0 && child.exitCode === null) {
+      throw new Error(`Could not terminate the LSP process tree: ${result.stdout}\n${result.stderr}`);
+    }
+  } else {
+    child.kill("SIGKILL");
+  }
+  await waitForClose();
 }
 
 function parseMessages() {
@@ -49,18 +103,25 @@ function parseMessages() {
     const message = JSON.parse(buffer.subarray(bodyStart, bodyStart + length).toString("utf8"));
     buffer = buffer.subarray(bodyStart + length);
     if (message.id !== undefined && pending.has(message.id)) {
-      const resolve = pending.get(message.id);
+      const request = pending.get(message.id);
       pending.delete(message.id);
-      resolve(message);
+      clearTimeout(request.timer);
+      request.resolve(message);
     }
   }
 }
 
 child.stdout.on("data", chunk => {
-  buffer = Buffer.concat([buffer, chunk]);
-  parseMessages();
+  try {
+    buffer = Buffer.concat([buffer, chunk]);
+    parseMessages();
+  } catch (error) {
+    fail(error);
+  }
 });
-child.stderr.on("data", chunk => (stderr += chunk.toString("utf8")));
+child.stderr.on("data", chunk => (stderr = (stderr + chunk.toString("utf8")).slice(-16384)));
+child.on("error", fail);
+child.stdin.on("error", fail);
 
 (async () => {
   const rootUri = pathToFileURL(path.resolve(workingDirectory)).href;
@@ -91,16 +152,24 @@ child.stderr.on("data", chunk => (stderr += chunk.toString("utf8")));
   const hover = await hoverResponse;
   const rendered = JSON.stringify(hover.result);
   if (hover.error || !hover.result || !/IO/.test(rendered)) {
-    throw new Error(`Expected a type hover containing IO, received: ${JSON.stringify(hover)}`);
+    throw new Error(`Expected a type hover containing IO, received: ${JSON.stringify(hover)}\nstderr: ${stderr}`);
   }
   console.log(`Idris 2 hover OK: ${rendered}`);
 
   const shutdownResponse = waitFor(3);
   send({ jsonrpc: "2.0", id: 3, method: "shutdown", params: null });
-  await shutdownResponse;
+  const shutdown = await shutdownResponse;
+  if (shutdown.error || shutdown.result !== null) {
+    throw new Error(`LSP shutdown failed: ${JSON.stringify(shutdown)}`);
+  }
   send({ jsonrpc: "2.0", method: "exit", params: null });
-})().catch(error => {
+  child.stdin.end();
+  const result = await waitForClose();
+  if (result.code !== 0 || result.signal !== null) {
+    throw new Error(`LSP process failed: ${result.code}/${result.signal}.\nstderr: ${stderr}`);
+  }
+  console.log("Idris 2 LSP shutdown OK: exit 0");
+})().finally(cleanUp).catch(error => {
   console.error(error);
-  child.kill();
   process.exitCode = 1;
 });

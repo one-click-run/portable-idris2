@@ -43,6 +43,11 @@ Full 版还会生成相邻的 `OCR-portable-idris2-<版本>-VSCode.cmd`。双击
 用户设置或示例目录的 `.vscode/settings.json`。自定义 VS Code 位置可通过
 `ONE_CLICK_RUN_VSCODE` 指向 `code.cmd` 或 `Code.exe`。
 
+在 Windows 中使用已有编辑器时，可以自行将 Full 包的 `bin` 目录加入 `PATH`，
+让编辑器运行 `idris2-lsp`。这个 CMD 入口转发到包内的 `Launch-Idris2-LSP.exe`，
+由代理选择自带 Chez 和编译器目录并处理 LSP 帧格式，不依赖宿主机安装的 Scheme。
+构建时会用仓库中的 `bin/idris2-lsp.cmd` 替换上游生成的入口。
+
 VS Code 入口会在窗口中显示隔离配置的位置。首次启动时，它会在
 `data\vscode-user-data\User\settings.json` 创建默认设置；以后的启动不会覆盖用户在该
 配置中所做的主题、字体、快捷键等修改。若要恢复到首次启动状态，请先关闭由此入口

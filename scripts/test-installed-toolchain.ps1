@@ -75,6 +75,8 @@ try {
             (Join-Path $rootPath "examples\hello") `
             (Join-Path $rootPath "examples\hello\Main.idr")
         if ($LASTEXITCODE -ne 0) { throw "Idris 2 LSP hover test failed." }
+
+        & (Join-Path $PSScriptRoot "test-lsp-path.ps1") -Root $rootPath
     }
 } finally {
     Pop-Location

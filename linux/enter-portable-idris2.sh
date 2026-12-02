@@ -64,10 +64,11 @@ case "${1-}" in
         check
         ;;
     --print-env)
-        for name in PORTABLE_IDRIS2_ROOT IDRIS2_PREFIX CHEZ SCHEME PATH; do
-            eval "value=\$$name"
-            printf 'export %s=%s\n' "$name" "$(shell_quote "$value")"
-        done
+        printf 'export PORTABLE_IDRIS2_ROOT=%s\n' "$(shell_quote "$PORTABLE_IDRIS2_ROOT")"
+        printf 'export IDRIS2_PREFIX=%s\n' "$(shell_quote "$IDRIS2_PREFIX")"
+        printf 'export CHEZ=%s\n' "$(shell_quote "$CHEZ")"
+        printf 'export SCHEME=%s\n' "$(shell_quote "$SCHEME")"
+        printf 'export PATH=%s\n' "$(shell_quote "$PATH")"
         ;;
     "")
         printf 'Portable Idris 2 environment\n'
